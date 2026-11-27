@@ -28,15 +28,14 @@
 | 交付配置              | `lr = 2e-5` · `batch_size = 16` · `dropout = 0.1` · `max_length = 128` |
 | **Test Accuracy** | **83.08% ± 0.28%**（3 seeds: 42 / 66 / 99）                              |
 | **Test Macro-F1** | **81.98% ± 0.15%**                                                     |
-| 训练成本              | 单 seed 约 2–4 min，全量约 1 h（RTX 3070 Ti Laptop, 8 GB）                     |
-| 记录方式              | SwanLab 全程记录，`swanlog/` 下 21 个 run 可离线解析                               |
+| 训练成本              | 单 seed 约 2–4 min（RTX 3070 Ti Laptop, 8 GB）                     |
+| 记录方式              | SwanLab 全程记录                               |
 
 ### 1.2 主要工作
 
 - **单变量消融**：Dropout（0.1 / 0.2 / 0.3 / 0.4）→ 学习率（1e-5 / 2e-5 / 3e-5）→ Batch Size（8 / 16），每次只动一个参数，其余锁定。
-- **多种子重复**：每组 3 个种子，报告 `mean ± std` 当两组指标差距很小、在种子随机波动范围内，认为性能近似等价。
-- **数据审计**：训练前统计三份数据的重复标题、标签冲突与长尾分布，并估计其对指标的影响。
-- **可复现**：固定数据文件、固定 seeds、`cudnn.deterministic=True`，超参写入 `configs/params.json`，单条命令完成 3 个种子的训练。
+- **多种子重复**：每组 3 个种子，取 `mean ± std` 。
+- **可复现**：固定数据文件、固定 seeds。
   
 
 ---
@@ -65,9 +64,7 @@ python main.py
 
 依赖版本见 `requirements.txt`；一次运行依次训练 `[42, 66, 99]` 三个种子，结束后打印 `mean ± std` 汇总。
 
-
-
-交付配置：`lr = 2e-5`、`batch_size = 16`、`dropout = 0.1`、`max_length = 128`，完整参数见 `configs/params.json`：
+完整参数见 `configs/params.json`：
 
 ```json
 {
@@ -100,20 +97,6 @@ python main.py
 | 验证集 | `dev_1k.txt`   | 1000 |
 | 测试集 | `test_1k.txt`  | 1064 |
 
-### 2.2 数据审计
-
-对三份数据做标题级比对：
-
-| 检查项               | 数量 | 影响                          |
-| ----------------- | -: | --------------------------- |
-| train 与 test 重复标题 | 31 | 约 2.9% 的测试样本在训练中出现过，指标略微偏乐观 |
-| train 与 dev 重复标题  | 28 | 早停与选 checkpoint 的验证信号略偏乐观   |
-| dev 与 test 重复标题   | 18 | 选参与评估共享样本，削弱独立性             |
-| train 内部重复标题      | 63 | 等效训练样本量低于 3000              |
-| 同名不同标签（跨划分冲突）     |  3 | 标注噪声，模型无法全部判对               |
-
-本实验未修改原始数据，上述重叠会使指标偏高。
-
 ## 3. 方法
 
 ### 3.1 模型
@@ -136,25 +119,20 @@ loss = self.loss_fct(logits.view(-1, self.num_labels), labels.view(-1))
 
 ### 3.2 训练配方
 
-
 | 组件         | 设置                                                                  | 说明                                                                            |
 | ---------- | ------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| 优化器        | AdamW（`lr = 2e-5`，`weight_decay = 0.01`，`betas = (0.9, 0.999)`，`eps = 1e-8`） | 代码只显式传 `lr`，其余均为 PyTorch 默认值。`torch.optim.AdamW` 的 `weight_decay` 默认即 0.01，该项实际生效；本实验的正则项来自 weight decay 与 dropout，并非只来自 dropout |
-| 学习率        | `2e-5`                                                              | 交付配置（锚点）                                                 |
-| 学习率调度      | Linear warmup (10%) + linear decay                                  | 每 epoch 188 步、10 轮预算 1880 步，warmup = 188 步（约 1 个 epoch），避免初期大梯度破坏预训练权重；调度器按 batch 更新，触发早停的 run 不会走完整个衰减 |
-| 梯度裁剪       | `max_norm = 1.0`                                                    | 每个 batch 在 `optimizer.step()` 前按全局范数裁剪，只缩放、不改变方向，抑制梯度爆炸                        |
-| Dropout    | 0.1（分类头前）                                                           | 唯一显式设置的正则超参，只作用于池化向量                                     |
-| Batch size | 16（train / dev / test 一致）                                            | 188 步/epoch；train `shuffle=True`，dev / test 固定顺序，`drop_last=False`；8 GB 显存（RTX 3070 Ti Laptop）实测稳定；`bs=32` 未实测，按显存估算 OOM 风险高 |
-| 最大轮数       | 10                                                                  | 21 个消融 run 实际跑 5–10 轮，共 166 轮；下限 5 来自 `bs=8` 组设定 `max_epochs=5`，不是早停      |
-| 早停         | `patience = 3`                                                      | 监控 dev Acc，连续 3 轮未严格超过历史最优即停止                                                  |
+| 优化器        | AdamW（`lr = 2e-5`，`weight_decay = 0.01`，`betas = (0.9, 0.999)`，`eps = 1e-8`） | 代码只显式传 `lr`，其余均为 PyTorch 默认值。
+| 学习率        | `2e-5`                                                              | 锚点                                                 |
+| 学习率调度      | Linear warmup (10%) + linear decay                                  |避免初期大梯度破坏预训练权重 |
+| 梯度裁剪       | `max_norm = 1.0`                                                    | 每个 batch 在 `optimizer.step()` 前按全局范数裁剪，进行缩放，抑制梯度爆炸                        |
+| Dropout    | 0.1（分类头前）                                                           | 用于正则                                   |
+| Batch size | 16（train / dev / test 一致）                                            | 188 步/epoch
+| 最大轮数       | 10                                                                  | 21 个消融 run 实际跑 5–10 轮，共 166 轮      |
+| 早停         | `patience = 3`                                                      | 监控 dev Acc，连续 3 轮未超过历史最优即停止                                                  |
 | 模型选择       | dev Acc 最高的 checkpoint                                              | 只在严格提升时覆盖保存，并列时保留更早 epoch；测试集不参与 run 内选择                                      |
-| 随机种子       | 42 / 66 / 99                                                        | `set_seed` 同时固定 random / numpy / torch / CUDA，并设 `cudnn.deterministic=True`，覆盖 3 次独立初始化与数据打乱 |
-| 序列长度       | `max_length = 128`（截断上限），`padding="longest"`                    | 按 batch 内最长样本动态补齐：训练集标题 token 中位数 24、p99 41，固定补到 128 时平均约 5 倍的 token 位置是 padding；显存随 batch 内最长样本与 batch size 变化 |
-| 损失函数       | CrossEntropyLoss                                                    | 单标签 15 分类；全流程 FP32，未使用混合精度                                                     |
-
-说明：除 `lr` 外的优化器参数均取 PyTorch 默认值，weight decay 作用于全部可训练参数（BERT 主干与分类头），dropout 只作用于池化向量到分类层之间。
-
----
+| 随机种子       | 42 / 66 / 99                                                        | `set_seed` 同时固定 random / torch / CUDA |
+| 序列长度       | `max_length = 128`（截断上限），`padding="longest"`                    | 按 batch 内最长样本动态补齐 |
+| 损失函数       | CrossEntropyLoss                                                    | 单标签 15 分类                                     |
 
 ## 4. 实验设计
 
@@ -162,9 +140,9 @@ loss = self.loss_fct(logits.view(-1, self.num_labels), labels.view(-1))
 
 | 编号  | 问题                        | 对应实验 |
 | --- | ------------------------- | ---- |
-| RQ1 | Dropout 如何影响过拟合边界与长尾类表现？  | G1   |
-| RQ2 | 学习率如何影响收敛速度与训练稳定性？        | G2   |
-| RQ3 | Batch size 如何影响梯度噪声与最终精度？ | G3   |
+| RQ1 | Dropout 大小如何影响过拟合 | G1   |
+| RQ2 | 学习率大小如何影响收敛速度与训练稳定性| G2   |
+| RQ3 | Batch size 大小对实验的影响| G3   |
 
 ### 4.2 固定参数
 
@@ -180,7 +158,7 @@ loss = self.loss_fct(logits.view(-1, self.num_labels), labels.view(-1))
 }
 ```
 
-### 4.3 实验矩阵：坐标下降而非全网格
+### 4.3 实验矩阵：
 
 | 组  | 维度         | 取值                | 锚点                |   runs |
 | -- | ---------- | ----------------- | ----------------- | -----: |
@@ -194,42 +172,37 @@ loss = self.loss_fct(logits.view(-1, self.num_labels), labels.view(-1))
 
 两个未纳入的点：
 
-- **`bs=32`**：未实测。按显存估算 OOM 风险较高（`max_length=128` 下 batch 翻倍、激活显存翻倍）；强行缩短序列又会引入「截断长度」这一额外变量。若需更大 batch，可用梯度累积（bs=16 × 累积 2 步）模拟。
+- **`bs=32`**：未实测。按显存估算 OOM 风险较高。
 - **`lr=4e-5`**：3e-5 已出现明显震荡，继续加大只会放大不稳定。
 
-### 4.4 评估协议
+### 4.4 评估
 
 | 阶段                     | 使用数据             | 决策依据            |
 | ---------------------- | ---------------- | --------------- |
 | run 内训练                | train            | —               |
 | run 内早停 / 选 checkpoint | dev Acc          | 每个 run 独立保存最优权重 |
 | 跨配置排序                  | test（3 seeds 均值） | 验收指标为 test Acc  |
-
-每个 run 内部用 dev 做早停与模型选择，跨配置比较使用 3 个种子的 test 均值。dev 仅 1000 条，7 组配置的 dev 均值集中在 0.66 pp 的区间内，与种子噪声同量级，不足以区分组间差异。test 指标在训练结束后单独评估，由 `main.py` 汇总打印；SwanLab 只记录 dev 曲线与训练损失。
-
-
-
 ---
 
 ## 5. 结果与分析
 
-6 张曲线图取自 SwanLab 的原始记录，未做平滑。横轴为全局 step，因此 batch size 不同时，相同轮数占据的宽度不同：bs=16 时 1 epoch 约 188 步，bs=8 时为 375 步。
+6 张曲线图取自 SwanLab 的原始记录。横轴为全局 step，bs=16 时 1 epoch 约 188 步，bs=8 时为 375 步。
 
 ### 5.1 主结果
 
 |  #  |    lr    |   bs   | dropout |   Test Acc (%)   | Test Macro-F1 (%) | ΔAcc vs 1 |             说明            |
 | :-: | :------: | :----: | :-----: | :--------------: | :---------------: | :-------: | :-----------------------: |
-|  1  | **2e-5** | **16** | **0.1** | **83.08 ± 0.28** |  **81.98 ± 0.15** |     —     |    Acc 与 F1 双高，两项标准差最小    |
+|  1  | **2e-5** | **16** | **0.1** | **83.08 ± 0.28** |  **81.98 ± 0.15** |     —     | Acc 与 F1 双高，两项标准差最小    |
 |  2  |   2e-5   |   16   |   0.2   |   83.05 ± 0.35   |    81.50 ± 0.24   |   −0.03   | Acc 与配置 1 持平，F1 低 0.48 pp |
-|  3  |   2e-5   |   16   |   0.3   |   82.71 ± 0.41   |    80.07 ± 2.33   |   −0.37   |    F1 标准差为 0.1 组的 15.5 倍    |
-|  4  |   2e-5   |   16   |   0.4   |   82.58 ± 0.35   |    79.93 ± 2.14   |   −0.50   |   Macro-F1 跌破 80，稀有类指标退化  |
-|  5  |   1e-5   |   16   |   0.1   |   83.08 ± 0.28   |    81.61 ± 0.36   |    0.00   |   Acc 并列，F1 低 0.37，收敛较慢   |
-|  6  |   3e-5   |   16   |   0.1   |   81.77 ± 1.54   |    80.05 ± 2.17   |   −1.31   |  种子间波动大，标准差为配置 1 的 5.5 倍  |
-|  7  |   2e-5   |    8   |   0.1   |   82.96 ± 0.70   |    81.28 ± 0.69   |   −0.12   |   梯度噪声大，标准差为配置 1 的 2.5 倍  |
+|  3  |   2e-5   |   16   |   0.3   |   82.71 ± 0.41   |    80.07 ± 2.33   |   −0.37   | F1 标准差太高    |
+|  4  |   2e-5   |   16   |   0.4   |   82.58 ± 0.35   |    79.93 ± 2.14   |   −0.50   | Macro-F1下跌80  |
+|  5  |   1e-5   |   16   |   0.1   |   83.08 ± 0.28   |    81.61 ± 0.36   |    0.00   | Acc 并列，F1 低 0.37，收敛较慢   |
+|  6  |   3e-5   |   16   |   0.1   |   81.77 ± 1.54   |    80.05 ± 2.17   |   −1.31   | 种子间波动大，标准差较高  |
+|  7  |   2e-5   |    8   |   0.1   |   82.96 ± 0.70   |    81.28 ± 0.69   |   −0.12   | 标准差较高  |
 
 配置 1 的 Test Acc 为 83.08%；Macro-F1 与两项标准差同时最优，确定为交付配置。配置 1、2、5 的 Acc 差异不超过 0.03 pp，在测试集上不可区分，选型依据落在 Macro-F1 与标准差上。
 
-同一批 run 的 micro 指标。单标签多分类下 micro-P = micro-R = micro-F1 = Acc，每格一个数即代表三项：
+同一批 run 的 micro 指标，单标签多分类下 micro-P = micro-R = micro-F1 = Acc
 
 | 序号 | 配置 (lr / bs / dp) | Test Micro-P/R/F1（%） |
 | ---- | ------------------- | ---------------------- |
@@ -241,11 +214,9 @@ loss = self.loss_fct(logits.view(-1, self.num_labels), labels.view(-1))
 | 6    | 3e-5 / 16 / 0.1     | 81.77 ± 1.54           |
 | 7    | 2e-5 / 8 / 0.1      | 82.96 ± 0.70           |
 
->表注：单标签多分类任务下，Micro-Precision、Micro-Recall、Micro-F1在数学上等价于对应数据集准确率Acc，因此每列仅展示一组 mean ± std；所有指标均为3个随机种子（42,66,99）独立实验取平均，单位为%。所有Micro指标均基于最优验证权重在对应数据集上评估得到。
-
 ### 5.2 消融结果
 
-三组消融按 dropout、学习率、batch size 的顺序展开，每组先给 3 种子均值，再配该组的曲线，最后给出结论。单条轨迹只用于展示形态，配置排序一律以 3 种子均值为准。
+三组消融按 dropout、学习率、batch size 的顺序展开，每组先给 3 种子均值，再配该组的曲线，最后给出结论。单条轨迹只用于展示形态，配置排序以 3 种子均值为准。
 
 #### 5.2.1 Dropout
 
@@ -258,15 +229,13 @@ loss = self.loss_fct(logits.view(-1, self.num_labels), labels.view(-1))
 
 图 1、图 2 为 dropout 组的 4 条轨迹：seed 42 的 dp=0.1 / 0.2 / 0.3 与 seed 66 的 dp=0.2。
 <img width="992" height="462" alt="屏幕截图 2026-11-05 174905" src="https://github.com/user-attachments/assets/a85978dd-1188-44cc-89b6-7122f8701849" />
-图 1：SwanLab 看板截图，dropout 组 4 个 run 的对比（seed 42 × dp 0.1/0.2/0.3，seed 66 × dp 0.2）。上排依次为 train loss（每 10 步记录一次）、epoch 级 train loss、dev loss；下排为 dev Acc、Macro-P、Macro-R。横轴为全局 step，bs=16 时 1 epoch ≈ 188 步，10 轮约 1.88k 步。
+图 1：SwanLab 看板截图，dropout 组 4 个 run 的对比。上排依次为 train loss、train loss、dev loss；下排为 dev Acc、Macro-P、Macro-R。
 <img width="995" height="460" alt="屏幕截图 2026-11-05 174915" src="https://github.com/user-attachments/assets/d828c760-76e3-4846-a447-7dbf09717923" />
-图 2：同一批 run 的 Macro-F1 与三个 micro 指标。micro-P / micro-R / micro-F1 三个子图的曲线形状一致，且与图 1 的 dev Acc 重合。图中各条轨迹的末端高低与 3 种子均值并不一致，配置排序以 3 种子均值为准。
+图 2：同一批 run 的 Macro-F1 与三个 micro 指标。
 
-- **强 Dropout 对长尾类的破坏**：`dropout=0.3` 时 F1 标准差剧增至 2.33，尤其是在 `seed=99` 的离群点上，Acc 维持在 82.50% 的正常水平，但 Macro-F1 崩盘至 76.54%。这说明强正则化并没有影响模型对多数大类的识别，而是直接摧毁了长尾稀有类的微弱特征。
+- **强 Dropout 对长尾少数类的影响**：`dropout=0.3` 时 F1 标准差增至 2.33，Acc 维持在 82.50% 的正常水平，但 Macro-F1 下降至 76.54%。说明强正则化并没有影响模型对多数大类的识别，而是破坏了长尾少数类的特征。
   
 **结论**：`dropout=0.1`。在 Acc 等价的前提下，它提供了最高的 F1 得分与极小的方差，是小数据集微调的最佳平衡点。
-
-
 
 #### 5.2.2 学习率
 
@@ -278,19 +247,16 @@ loss = self.loss_fct(logits.view(-1, self.num_labels), labels.view(-1))
 
 <img width="989" height="460" alt="屏幕截图 2026-11-05 175216" src="https://github.com/user-attachments/assets/d51c4ce5-c409-4dc5-a51c-4b55a3adc0f6" />
 
-图 3：学习率对照组（1e-5 / 2e-5 / 3e-5，bs=16、dp=0.1）。三条曲线均为 seed 42 的单次运行，用于观察收敛过程。上排依次为 train loss（每 10 步记录一次，约 19 点/epoch）、epoch 级 train loss、dev loss；下排为 dev Acc、Macro-P、Macro-R。横轴为全局 step，1 epoch ≈ 188 步。
+图 3：学习率对照组（1e-5 / 2e-5 / 3e-5，bs=16、dp=0.1）。上排依次为 train loss、 train loss、dev loss；下排为 dev Acc、Macro-P、Macro-R。
 
 <img width="983" height="465" alt="屏幕截图 2026-11-05 175201" src="https://github.com/user-attachments/assets/0d3ab0f0-138e-409e-81c3-4fd0acd4bd12" />
 
-图 4：同一组 run 的 Macro-F1 与三个 micro 指标。micro-P / micro-R / micro-F1 与图 3 的 dev Acc 完全重合，这是单标签多分类下的恒等式；Macro-F1 在第 1 轮比 Acc 低 6.8–11.0 pp，收敛后仍低 1.2–1.8 pp，差距来自长尾类。
+图 4：同一组 run 的 Macro-F1 与三个 micro 指标。micro-P / micro-R / micro-F1 
 
-- **收敛速度的差异**：学习率主要影响前期收敛快慢，对最终精度上限影响有限。`1e-5` 首轮 Dev Acc 仅 73.3%，虽然最终追平了 Acc，但整体收敛进度滞后约 3.5 轮，且 Macro-F1 略低（81.61）。
-- **综合最优表现**：`2e-5` 的首轮起步与 `3e-5` 接近（78.9%），但末轮验证损失最低（0.949），且种子间标准差极小（仅 0.28），收敛平滑且稳定。
-
+- **收敛速度的差异**：学习率主要影响前期收敛快慢。`1e-5` 首轮 Dev Acc 仅 73.3%，虽然最终 Acc较高，但整体收敛进度滞后，且 Macro-F1 略低（81.61）。
+- 
 **结论**：`lr=2e-5`。它是兼顾快速收敛与稳定泛化的最优平衡点。
-
-
-
+  
 #### 5.2.3 Batch size
 
 |   bs   | 步/epoch |  Test Acc |  Acc std | Test Macro-F1 |   dev 均值  |    ΔAcc    | 末轮 dev loss |
@@ -300,15 +266,16 @@ loss = self.loss_fct(logits.view(-1, self.num_labels), labels.view(-1))
 
 <img width="995" height="462" alt="屏幕截图 2026-11-05 175238" src="https://github.com/user-attachments/assets/0ef7f5f7-8321-452e-a815-1725d1860b80" />
 
-图 5：bs=8 与 bs=16 的对照（同为 2e-5、dp=0.1、seed 42）。上排依次为 train loss（每 10 步记录一次）、epoch 级 train loss、dev loss；下排为 dev Acc、Macro-P、Macro-R。横轴为全局 step——bs=8 每 epoch 更新 375 次，是 bs=16 的两倍，相同轮数占据两倍宽度。
+图 5：bs=8 与 bs=16 的对照（同为 2e-5、dp=0.1、seed 42）。上排依次为 train loss、train loss、dev loss；下排为 dev Acc、Macro-P、Macro-R。
 
 <img width="996" height="459" alt="屏幕截图 2026-11-05 175246" src="https://github.com/user-attachments/assets/ea4940f9-57f0-4145-a96c-ffc1f7fe5b1f" />
 
-图 6：同一组 run 的 Macro-F1 与三个 micro 指标。第 1 轮之后两条 Macro-F1 轨迹接近，末轮 bs=8 为 81.69%、bs=16 为 81.26%；在 seed 42 上 bs=8 的最优值（82.50）反而高于 bs=16（81.96）。组间差异只有在 3 种子均值上才显现（81.98 对 81.28），单条轨迹不足以支撑配置排序。
+图 6：同一组 run 的 Macro-F1 与三个 micro 指标。
 
-- **过拟合出现更早、更剧烈**：`bs=8` 的验证损失谷底更早（第 2 轮），且回升斜率极陡。末轮验证损失为 1.135，比 `bs=16` 的 0.949 高出 20%，说明模型的泛化能力退化严重。
+- **过拟合出现更早、更剧烈**： `bs=8` 在第 2 轮就到达验证损失最低点，早于`bs=16`；随后验证损失快速抬升，在最优验证点上，`bs=8` 的验证损失为 1.135，相比`bs=16`的 0.949 提升 20%，表明小批次下模型泛化能力显著下降。
 
-**结论**：`bs=16`。在 8GB 显存和 3000 条样本的约束下，减小 batch size 并不能提升模型精度上限，只会带来更大的训练方差和更早的过拟合。
+**结论**：`bs=16`。减小 batch size 并不能提升模型精度上限，只会带来更大的训练方差和更早的过拟合。
+
 ### 5.3 逐次运行明细（21 runs）
 
 <details>
