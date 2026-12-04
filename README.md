@@ -29,7 +29,6 @@
 | 最终配置              | `lr = 2e-5` · `batch_size = 16` · `dropout = 0.1` · `max_length = 128` |
 | **Test Accuracy** | **83.08% ± 0.28%**（3 seeds: 42 / 66 / 99）                              |
 | **Test Macro-F1** | **81.98% ± 0.15%**                                                     |
-| 训练成本              | 单 seed 约 2–4 min|
 | 记录方式              | SwanLab 全程记录|
 
 <br>
@@ -310,7 +309,7 @@ loss = self.loss_fct(logits.view(-1, self.num_labels), labels.view(-1))
 <br>
 
 - **收敛速度的差异**：学习率主要影响前期收敛快慢。`1e-5` 首轮 Dev Acc 仅 73.3%，虽然最终 Acc较高，但整体收敛进度滞后，且 Macro-F1 略低（81.61）。
-**结论**：`lr=2e-5`。它是兼顾快速收敛与稳定泛化的最优平衡点。
+- **结论**：`lr=2e-5`。它是兼顾快速收敛与稳定泛化的最优平衡点。
 
 
 <br>
