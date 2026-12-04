@@ -1,7 +1,7 @@
+<div style="font-size: 1.15em; line-height: 1.8;">
 <div align="center">
 
 # 中文新闻标题分类
-
 
 <br>
 
@@ -15,6 +15,7 @@
 <br>
 
 [1. 项目概览](#1-项目概览) · [2. 数据集](#2-数据集) · [3. 方法](#3-方法) · [4. 实验设计](#4-实验设计) · [5. 结果](#5-结果) 
+
 </div>
 
 ---
@@ -31,13 +32,18 @@
 | 训练成本              | 单 seed 约 2–4 min|
 | 记录方式              | SwanLab 全程记录|
 
+<br>
+
 ### 1.2 主要工作
+
 
 - **单变量消融**：Dropout（0.1 / 0.2 / 0.3 / 0.4）→ 学习率（1e-5 / 2e-5 / 3e-5）→ Batch Size（8 / 16），每次只动一个参数，其余锁定。
 - **多种子重复**：每组 3 个种子，取 `mean ± std` 。  
 ---
 
-## 1.3. 项目结构 
+<br>
+
+### 1.3. 项目结构 
 
 ```text
 nlp-demo1/
@@ -52,7 +58,9 @@ nlp-demo1/
 ├── requirements.txt
 ```
 
-## 1.4. 运行
+<br>
+
+### 1.4. 运行
 
 ```bash
 pip install -r requirements.txt
@@ -77,10 +85,14 @@ python main.py
   "warmup_ratio": 0.1
 }
 ```
+
+
 > **复现消融实验**：只需修改 `configs/params.json` 中的对应字段（如 `dropout` 改为 `0.2`，或 `lr` 改为 `1e-5`），再次运行 `python main.py` 即可。
 >
 > **产物保存**：每次运行会自动生成带时间戳的独立文件夹（`outputs/exp_YYYYMMDD_HHMMSS/`），模型权重与 SwanLab 本地日志均保存在内，互不覆盖。
 
+---
+<br>
 
 ## 2. 数据集
 
@@ -88,11 +100,14 @@ python main.py
 
 来源为今日头条文本分类数据集（TNEWS）切片。每行 5 个字段、以 `_!_` 分隔，第 2 字段为类别 `code`，第 4 字段为新闻标题。**模型只使用标题**，共 15 个类别（标签 `100–116`，实际缺少 `105`、`111`）。
 
-| 划分  | 文件             |  样本数 |
-| --- | -------------- | ---: |
+| 划分 | 文件 | 样本数 |
+| :---: | :---: | ---: |
 | 训练集 | `train_3k.txt` | 3000 |
 | 验证集 | `dev_1k.txt`   | 1000 |
 | 测试集 | `test_1k.txt`  | 1064 |
+
+---
+<br>
 
 ## 3. 方法
 
@@ -114,10 +129,12 @@ loss = self.loss_fct(logits.view(-1, self.num_labels), labels.view(-1))
 - 取 **`pooler_output`**（`[CLS]` 经 `Linear + Tanh` 后的句子级向量），而非对所有 token 做 mean pooling。标题短、关键信息集中，`[CLS]` 在预训练阶段已被训练为聚合句义；实现上也不必处理 padding mask 的加权平均。
 - 分类头是一层线性层。
 
+<br>
+
 ### 3.2 参数配置
 
-| 组件         | 设置                                                                  | 说明                                                                            |
-| ---------- | ------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| 组件 | 设置 | 说明 |
+| :--- | :--- | :--- |
 | 优化器        | AdamW（`lr = 2e-5`，`weight_decay = 0.01`，`betas = (0.9, 0.999)`，`eps = 1e-8`） | 代码只显式传 `lr`，其余均为 PyTorch 默认值。
 | 学习率        | `2e-5`                                                              |  |
 | 学习率调度      | Linear warmup (10%) + linear decay                                  |避免初期大梯度破坏预训练权重 |
@@ -131,15 +148,21 @@ loss = self.loss_fct(logits.view(-1, self.num_labels), labels.view(-1))
 | 序列长度       | `max_length = 128`（截断上限），`padding="longest"`                    | 按 batch 内最长样本动态补齐 |
 | 损失函数       | CrossEntropyLoss                                                    | 单标签 15 分类   |
 
+
+---
+<br>
+
 ## 4. 实验设计
 
 ### 4.1 研究问题
 
-| 编号  | 问题                        | 对应实验 |
-| --- | ------------------------- | ---- |
+| 编号 | 问题 | 对应实验 |
+| :---: | :--- | :---: |
 | RQ1 | Dropout大小对实验的影响 | G1   |
 | RQ2 | 学习率大小对实验的影响| G2   |
 | RQ3 | Batch size 大小对实验的影响| G3   |
+
+<br>
 
 ### 4.2 固定参数
 
@@ -154,11 +177,12 @@ loss = self.loss_fct(logits.view(-1, self.num_labels), labels.view(-1))
   "warmup_ratio": 0.1
 }
 ```
+<br>
 
-### 4.3 实验矩阵：
+### 4.3 实验矩阵
 
-| 组  | 维度         | 取值                | 锚点                |   runs |
-| -- | ---------- | ----------------- | ----------------- | -----: |
+| 组 | 维度 | 取值 | 锚点 | runs |
+| :---: | :--- | :--- | :--- | ---: |
 | G0 | 初始基线       | `2e-5 / 16 / 0.2` | —                 |      3 |
 | G1 | Dropout    | `0.1 / 0.3 / 0.4` | `2e-5 / 16 / 0.2` |      9 |
 | G2 | 学习率        | `1e-5 / 3e-5`     | `2e-5 / 16 / 0.1` |      6 |
@@ -166,6 +190,10 @@ loss = self.loss_fct(logits.view(-1, self.num_labels), labels.view(-1))
 |    |            |                   | **合计**            | **21** |
 
 先固定 `lr=2e-5, bs=16` 扫 dropout（G1），确定 0.1 为最优后，再以 `2e-5 / 16 / 0.1` 为锚点扫学习率（G2）与 batch size（G3）。
+
+---
+
+<br>
 
 ## 5. 结果
 
@@ -187,6 +215,11 @@ loss = self.loss_fct(logits.view(-1, self.num_labels), labels.view(-1))
 
 同一批 run 的 micro 指标，单标签多分类下 micro-P = micro-R = micro-F1 = Acc
 
+<details>
+<summary>点击展开：micro-P / micro-R / micro-F1（7 组配置）</summary>
+
+<br>
+
 | 序号 | 配置 (lr / bs / dp) | Test Micro-P/R/F1（%） |
 | ---- | ------------------- | ---------------------- |
 | 1    | 2e-5 / 16 / 0.1     | 83.08 ± 0.28           |
@@ -196,6 +229,10 @@ loss = self.loss_fct(logits.view(-1, self.num_labels), labels.view(-1))
 | 5    | 1e-5 / 16 / 0.1     | 83.08 ± 0.28           |
 | 6    | 3e-5 / 16 / 0.1     | 81.77 ± 1.54           |
 | 7    | 2e-5 / 8 / 0.1      | 82.96 ± 0.70           |
+
+</details>
+
+<br>
 
 ### 5.2 消融结果
 
@@ -211,14 +248,36 @@ loss = self.loss_fct(logits.view(-1, self.num_labels), labels.view(-1))
 |   0.4   | 82.58 |   79.93  | **2.14** |     0.071     |    4.0   |
 
 图 1、图 2 为 dropout 组的 4 条轨迹：seed 42 的 dp=0.1 / 0.2 / 0.3 与 seed 66 的 dp=0.2。
+
+<br>
+
+<details>
+<summary>点击展开：图 1、图 2（SwanLab 曲线）</summary>
+
+<br>
+
 <img width="992" height="462" alt="屏幕截图 2026-11-05 174905" src="https://github.com/user-attachments/assets/a85978dd-1188-44cc-89b6-7122f8701849" />
+
 图 1：SwanLab 看板截图，dropout 组 4 个 run 的对比。上排依次为 train loss、train loss、dev loss；下排为 dev Acc、Macro-P、Macro-R。
+
+<br>
+<br>
+
 <img width="995" height="460" alt="屏幕截图 2026-11-05 174915" src="https://github.com/user-attachments/assets/d828c760-76e3-4846-a447-7dbf09717923" />
+
+
+
 图 2：同一批 run 的 Macro-F1 与三个 micro 指标。
+
+</details>
+
+<br>
 
 - **Dropout的影响**：`dropout=0.3` 时 F1 标准差增至 2.33，Acc 略有下降，但 Macro-F1 下降至 80.07%。说明强正则化并没有影响模型对多数大类的识别，而是破坏了长尾少数类的特征。
   
 **结论**：`dropout=0.1`。在 Acc 等价的前提下，它提供了最高的 F1 得分与极小的方差，是小数据集微调的最佳平衡点。
+
+<br>
 
 #### 5.2.2 学习率
 
@@ -228,17 +287,34 @@ loss = self.loss_fct(logits.view(-1, self.num_labels), labels.view(-1))
 | **2e-5** | **83.08** | **0.28** | **81.98** |     78.9%    | 7 / 9 / 4     |
 |   3e-5   |   81.77   | **1.54** |   80.05   |     79.3%    | **2 / 5 / 8** |
 
+<br>
+
+<details>
+<summary>点击展开：图 3、图 4（SwanLab 曲线）</summary>
+
+<br>
+
 <img width="989" height="460" alt="屏幕截图 2026-11-05 175216" src="https://github.com/user-attachments/assets/d51c4ce5-c409-4dc5-a51c-4b55a3adc0f6" />
 
 图 3：学习率对照组（1e-5 / 2e-5 / 3e-5，bs=16、dp=0.1）。上排依次为 train loss、 train loss、dev loss；下排为 dev Acc、Macro-P、Macro-R。
+
+<br>
+<br>
 
 <img width="983" height="465" alt="屏幕截图 2026-11-05 175201" src="https://github.com/user-attachments/assets/0d3ab0f0-138e-409e-81c3-4fd0acd4bd12" />
 
 图 4：同一组 run 的 Macro-F1 与三个 micro 指标。micro-P / micro-R / micro-F1 
 
+</details>
+
+<br>
+
 - **收敛速度的差异**：学习率主要影响前期收敛快慢。`1e-5` 首轮 Dev Acc 仅 73.3%，虽然最终 Acc较高，但整体收敛进度滞后，且 Macro-F1 略低（81.61）。
 **结论**：`lr=2e-5`。它是兼顾快速收敛与稳定泛化的最优平衡点。
-  
+
+
+<br>
+
 #### 5.2.3 Batch size
 
 |   bs   | 步/epoch |  Test Acc |  Acc std |  Macro-F1 |   dev 均值  |    ΔAcc    | 最优轮 dev loss |
@@ -246,17 +322,36 @@ loss = self.loss_fct(logits.view(-1, self.num_labels), labels.view(-1))
 | **16** |   188   | **83.08** | **0.28** |   **81.98**   |   83.17   |    −0.09   |    0.949    |
 |    8   |   375   |   82.96   |   0.70   |     81.28     | **83.53** |  **−0.57** |  **1.135**  |
 
+<br>
+
+<details>
+<summary>点击展开：图 5、图 6（SwanLab 曲线）</summary>
+
+<br>
+
+
+
 <img width="995" height="462" alt="屏幕截图 2026-11-05 175238" src="https://github.com/user-attachments/assets/0ef7f5f7-8321-452e-a815-1725d1860b80" />
 
 图 5：bs=8 与 bs=16 的对照（同为 2e-5、dp=0.1、seed 42）。上排依次为 train loss、train loss、dev loss；下排为 dev Acc、Macro-P、Macro-R。
+
+<br>
+<br>
+
 
 <img width="996" height="459" alt="屏幕截图 2026-11-05 175246" src="https://github.com/user-attachments/assets/ea4940f9-57f0-4145-a96c-ffc1f7fe5b1f" />
 
 图 6：同一组 run 的 Macro-F1 与三个 micro 指标。
 
+</details>
+
+<br>
+
 - **过拟合出现更早、更剧烈**： `bs=8` 更早到达验证损失最低点，早于`bs=16`；随后验证损失快速抬升，在最优验证点上，`bs=8` 的验证损失为 1.135，相比`bs=16`的 0.949 提升 20%。
 
 **结论**：减小 batch size 没有提升模型精度上限，反而引入更大的梯度方差，更早触发过拟合。
+
+<br>
 
 ### 5.3 逐次运行明细（21 runs）
 
