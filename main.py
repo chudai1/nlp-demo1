@@ -2,35 +2,18 @@ import os
 os.environ["HF_HUB_OFFLINE"] = "1"
 os.environ["TRANSFORMERS_OFFLINE"] = "1"
 import numpy as np
-import torch
 import swanlab
 import config
-from torch.utils.data import DataLoader
 from transformers import AutoTokenizer
-from data import read_data, TextDataset
-from trainer import train_and_evaluate_seed
+from data import prepare_data, TextDataset
+from trainer import Trainer
 from utils import set_seed
 
 if __name__ == "__main__":
-    swanlab.login(api_key="")
     print(f"当前设备：{config.device}")
     tokenizer = AutoTokenizer.from_pretrained(config.model_name)
-
-    train_raw, train_codes = read_data(config.train_path)
-    dev_raw, dev_codes = read_data(config.dev_path)
-    test_raw, test_codes = read_data(config.test_path)
-
-    all_codes = train_codes.union(dev_codes).union(test_codes)
-    sorted_codes = sorted(list(all_codes))
-    label_map = {code: idx for idx, code in enumerate(sorted_codes)}
+    train_raw, dev_raw, test_raw, label_map = prepare_data(config.train_path, config.dev_path, config.test_path)
     num_classes = len(label_map)
-
-    for item in train_raw:
-        item["label"] = label_map[item["code"]]
-    for item in dev_raw:
-        item["label"] = label_map[item["code"]]
-    for item in test_raw:
-        item["label"] = label_map[item["code"]]
 
     print(f"训练集: {len(train_raw)} | 验证集: {len(dev_raw)} | 测试集: {len(test_raw)}")
     print(f"自动检测到 {num_classes} 个类别。")
@@ -54,9 +37,11 @@ if __name__ == "__main__":
             experiment_name=f"seed{seed}_lr{config.lr}_bs{config.batch_size}",
             config={"lr": config.lr, "batch_size": config.batch_size, "dropout": config.dropout, "run_name": config.run_name},
             reinit=True,
+            mode="offline",
         )
-
-        test_metrics = train_and_evaluate_seed(seed, train_loader, dev_loader, test_loader, num_classes)
+        
+        trainer = Trainer(seed, train_loader, dev_loader, test_loader, num_classes)
+        test_metrics = trainer.run()
         for key in all_metrics:
             all_metrics[key].append(test_metrics[key])
 
