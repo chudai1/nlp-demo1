@@ -27,8 +27,25 @@ def read_data(path):
     return data_list, unique_codes
 
 
+def prepare_data(train_path, dev_path, test_path):
+
+    train_raw, train_codes = read_data(train_path)
+    dev_raw, dev_codes = read_data(dev_path)
+    test_raw, test_codes = read_data(test_path)
+
+    all_codes = train_codes.union(dev_codes).union(test_codes)
+    label_map = {code: idx for idx, code in enumerate(sorted(list(all_codes)))}
+
+    for rows in (train_raw, dev_raw, test_raw):
+        for item in rows:
+            item["label"] = label_map[item["code"]]
+
+    return train_raw, dev_raw, test_raw, label_map
+
+
 class TextDataset(Dataset):
-    def __init__(self, data_list, tokenizer=None, max_length=None):
+    
+    def __init__(self, data_list, tokenizer=None, max_length=128):
         self.texts = [item["text"] for item in data_list]
         self.labels = [item["label"] for item in data_list]
         self.tokenizer = tokenizer if tokenizer is not None else BertTokenizer.from_pretrained("bert-base-chinese")
