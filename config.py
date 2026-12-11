@@ -4,16 +4,14 @@ import torch
 from datetime import datetime
 
 base_dir = os.path.dirname(os.path.abspath(__file__))
-train_path = os.path.join(base_dir, "train_3k.txt")
-dev_path = os.path.join(base_dir, "dev_1k.txt")
-test_path = os.path.join(base_dir, "test_1k.txt")
+
+train_path = os.path.join(base_dir, "..", "train_3k.txt")
+dev_path = os.path.join(base_dir, "..", "dev_1k.txt")
+test_path = os.path.join(base_dir, "..", "test_1k.txt")
 
 with open(os.path.join(base_dir, "configs", "params.json"), "r", encoding="utf-8") as f:
     params = json.load(f)
-
-# 把 params.json 的每个键注入为模块变量
-for key, value in params.items():
-    globals()[key] = value
+globals().update(params)
 
 run_name = f"{datetime.now().strftime('%Y%m%d_%H%M%S')}_lr{lr}_bs{batch_size}_dp{dropout}"
 output_dir = os.path.join(base_dir, "outputs", run_name)
