@@ -4,13 +4,12 @@ import torch
 from tqdm import tqdm
 import swanlab
 from transformers import get_cosine_schedule_with_warmup
-import config
 from utils import evaluate
 from model import TextClassifier
 
-
 class Trainer:
-    def __init__(self, seed, train_loader, dev_loader, test_loader, num_classes):
+    def __init__(self, config, seed, train_loader, dev_loader, test_loader, num_classes):
+        self.config = config
         self.seed = seed
         self.train_loader = train_loader
         self.dev_loader = dev_loader
@@ -56,7 +55,7 @@ class Trainer:
             output = self.model(input_ids=input_ids, attention_mask=attention_mask, labels=labels)
             loss = output["loss"]
             loss.backward()
-            torch.nn.utils.clip_grad_norm_(self.model.parameters(), max_norm=config.max_norm)
+            torch.nn.utils.clip_grad_norm_(self.model.parameters(), max_norm=self.config.max_norm)
             self.optimizer.step()
             self.scheduler.step()
 
@@ -75,7 +74,7 @@ class Trainer:
     def train(self):
         no_improve = 0
 
-        for epoch in range(config.max_epochs):
+        for epoch in range(self.config.max_epochs):
             avg_train_loss = self.train_epoch(epoch)
             dev_metrics = self.evaluate(self.dev_loader)
 
@@ -112,9 +111,12 @@ class Trainer:
                 no_improve = 0
             else:
                 no_improve += 1
-                if no_improve >= config.patience:
+                if no_improve >= self.config.patience:
                     print(f"seed {self.seed} 触发早停！")
                     break
+
+        with open(os.path.join(self.config.output_dir, f"history_seed{self.seed}.json"), "w", encoding="utf-8") as f:
+            json.dump(self.history, f, ensure_ascii=False, indent=2)
 
     def test(self):
         print("\n== 训练结束，加载最优权重做测试 ==")
@@ -131,7 +133,7 @@ class Trainer:
             "best_dev_acc": self.best_dev_acc,
             **test_metrics,
         }
-        with open(os.path.join(config.output_dir, f"result_seed{self.seed}.json"), "w", encoding="utf-8") as f:
+        with open(os.path.join(self.config.output_dir, f"result_seed{self.seed}.json"), "w", encoding="utf-8") as f:
             json.dump(result, f, ensure_ascii=False, indent=2)
 
         return test_metrics
