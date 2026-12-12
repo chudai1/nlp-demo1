@@ -3,44 +3,47 @@ os.environ["HF_HUB_OFFLINE"] = "1"
 os.environ["TRANSFORMERS_OFFLINE"] = "1"
 import numpy as np
 import swanlab
-import config
 from transformers import AutoTokenizer
+from config import Config, params_path
 from data import prepare_data, TextDataset
 from trainer import Trainer
 from utils import set_seed
 
 if __name__ == "__main__":
-    print(f"当前设备：{config.device}")
-    tokenizer = AutoTokenizer.from_pretrained(config.model_name)
-    train_raw, dev_raw, test_raw, label_map = prepare_data(config.train_path, config.dev_path, config.test_path)
+    cfg = Config.from_json(params_path)
+
+    print(f"当前设备：{cfg.device}")
+    tokenizer = AutoTokenizer.from_pretrained(cfg.model_name)
+
+    train_raw, dev_raw, test_raw, label_map = prepare_data(cfg.train_path, cfg.dev_path, cfg.test_path)
     num_classes = len(label_map)
 
     print(f"训练集: {len(train_raw)} | 验证集: {len(dev_raw)} | 测试集: {len(test_raw)}")
     print(f"自动检测到 {num_classes} 个类别。")
 
-    train_set = TextDataset(train_raw, tokenizer, config.max_length)
-    dev_set = TextDataset(dev_raw, tokenizer, config.max_length)
-    test_set = TextDataset(test_raw, tokenizer, config.max_length)
+    train_set = TextDataset(train_raw, tokenizer, cfg.max_length)
+    dev_set = TextDataset(dev_raw, tokenizer, cfg.max_length)
+    test_set = TextDataset(test_raw, tokenizer, cfg.max_length)
 
-    dev_loader = dev_set.get_data_loader(batch_size=config.batch_size, shuffle=False)
-    test_loader = test_set.get_data_loader(batch_size=config.batch_size, shuffle=False)
+    dev_loader = dev_set.get_data_loader(batch_size=cfg.batch_size, shuffle=False)
+    test_loader = test_set.get_data_loader(batch_size=cfg.batch_size, shuffle=False)
 
     all_metrics = {k: [] for k in ["acc", "macro_p", "macro_r", "macro_f1", "micro_p", "micro_r", "micro_f1"]}
 
-    for run_idx, seed in enumerate(config.seed_list):
+    for run_idx, seed in enumerate(cfg.seed_list):
         print(f"\n===== 第 {run_idx+1} 轮，seed = {seed} =====")
         set_seed(seed)
-        train_loader = train_set.get_data_loader(batch_size=config.batch_size, shuffle=True)
+        train_loader = train_set.get_data_loader(batch_size=cfg.batch_size, shuffle=True)
 
         swanlab.init(
             project="tnews_classification",
-            experiment_name=f"seed{seed}_lr{config.lr}_bs{config.batch_size}",
-            config={"lr": config.lr, "batch_size": config.batch_size, "dropout": config.dropout, "run_name": config.run_name},
+            experiment_name=f"seed{seed}_lr{cfg.lr}_bs{cfg.batch_size}",
+            config={"lr": cfg.lr, "batch_size": cfg.batch_size, "dropout": cfg.dropout, "run_name": cfg.run_name},
             reinit=True,
             mode="offline",
         )
-        
-        trainer = Trainer(seed, train_loader, dev_loader, test_loader, num_classes)
+
+        trainer = Trainer(cfg, seed, train_loader, dev_loader, test_loader, num_classes)
         test_metrics = trainer.run()
         for key in all_metrics:
             all_metrics[key].append(test_metrics[key])
